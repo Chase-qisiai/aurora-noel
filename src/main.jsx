@@ -6,10 +6,11 @@ import {
   TreePine, Upload, X,
 } from 'lucide-react'
 import { dateCountdown, defaultPhotos, localRead, localWrite, photoStorage, treeSettings } from './data'
-import { defaultTrack, useSound } from './sound'
+import { initialTrack, useSound } from './sound'
 import { HandController } from './hand'
 import { Intro } from './intro'
 import { createShareLink, loadGift, loadGiftAudio } from './share'
+import { cardData, downloadCard } from './standalone'
 import './styles.css'
 
 const lite=new URLSearchParams(location.search).has('lite')
@@ -124,7 +125,7 @@ function Panel({kind,close,children}) {
   </dialog>
 }
 
-function BlessingForm({name,message,photos,removed,audioFile,audioTitle,onSave,onClose}) {
+function BlessingForm({name,message,photos,removed,audioFile,audioTitle,settings,mode,onSave,onClose}) {
   const [draftName,setDraftName]=useState(name)
   const [draftMessage,setDraftMessage]=useState(message)
   const [link,setLink]=useState('')
@@ -135,17 +136,23 @@ function BlessingForm({name,message,photos,removed,audioFile,audioTitle,onSave,o
   const [copied,setCopied]=useState(false)
   const field=useRef(null)
   useEffect(()=>{field.current?.focus()},[])
-  const nextName=()=>draftName.trim().replace(/\s+/g,' ')
-  const nextMessage=()=>draftMessage.trim().replace(/\s+/g,' ')||'愿今夜的星光，落在你身旁。'
+  const clean=value=>cardData ? value.trim() : value.trim().replace(/\s+/g,' ')
+  const nextName=()=>clean(draftName)
+  const nextMessage=()=>clean(draftMessage)||'愿今夜的星光，落在你身旁。'
   const preview=(nextName()?nextName()+'，':'')+nextMessage()
   async function generate() {
     setBusy(true); setNotice(''); setLink(''); setCopied(false); setSharedAudio(false)
     const payload={name:nextName(),message:nextMessage()}
     onSave(payload)
     try {
+      const onProgress=(index,total)=>setProgress(`正在处理照片 ${index}/${total}`)
+      if(cardData){
+        await downloadCard({...payload,removed,photos,audioFile,settings,mode,onProgress})
+        setNotice('贺卡已生成，可以把下载的 HTML 文件发给朋友。')
+        return
+      }
       const result=await createShareLink({
-        ...payload,removed,photos,audioFile,
-        onProgress:(index,total)=>setProgress(`正在压缩照片 ${index}/${total}`),
+        ...payload,removed,photos,audioFile,onProgress,
         onAudioProgress:message=>setProgress(message),
       })
       setLink(result.url)
@@ -164,6 +171,7 @@ function BlessingForm({name,message,photos,removed,audioFile,audioTitle,onSave,o
       setNotice(messages[error.message]||'生成失败，请稍后重试。')
       setProgress('')
     } finally {
+      setProgress('')
       setBusy(false)
     }
   }
@@ -192,10 +200,12 @@ function BlessingForm({name,message,photos,removed,audioFile,audioTitle,onSave,o
     </section>
     <section className="panel-section">
       <h3>分享给朋友</h3>
-      <p className="share-hint">把祝福语和相册里的 {photos.length} 张照片打包成一个链接，朋友点开就能看到你的圣诞树。链接 30 天内有效。</p>
-      <p className="share-hint">{audioFile?`会同步当前音乐：${audioTitle}${audioFile.size>5*1024*1024?'（超过 5MB，无法同步）':''}`:'没有上传自定义音乐，朋友会听到默认曲目。'}</p>
+      {cardData ? <p className="share-hint">把祝福、照片和当前布置装进一个 HTML 文件，朋友下载后就能打开。</p> : <>
+        <p className="share-hint">把祝福语和相册里的 {photos.length} 张照片打包成一个链接，朋友点开就能看到你的圣诞树。链接 30 天内有效。</p>
+        <p className="share-hint">{audioFile?`会同步当前音乐：${audioTitle}${audioFile.size>5*1024*1024?'（超过 5MB，无法同步）':''}`:'没有上传自定义音乐，朋友会听到默认曲目。'}</p>
+      </>}
       <button type="button" className="primary share-generate" onClick={generate} disabled={busy}>
-        {busy?<Loader2 className="share-spin" size={16}/>:<Share2 size={16}/>}{busy?'正在生成…':'生成分享链接'}
+        {busy?<Loader2 className="share-spin" size={16}/>:<Share2 size={16}/>}{busy?'正在生成…':cardData?'下载 HTML 贺卡':'生成分享链接'}
       </button>
       {progress&&<p className="notice">{progress}</p>}
       {link&&<div className="share-result">
@@ -207,14 +217,14 @@ function BlessingForm({name,message,photos,removed,audioFile,audioTitle,onSave,o
       </div>}
       {link&&<p className="notice">已包含 {photos.length} 张照片{sharedAudio?'和 1 首音乐':''}。</p>}
       {notice&&<p className="notice">{notice}</p>}
-      {!photos.length&&<p className="notice">相册里还没有照片，链接只会带上祝福语。</p>}
+      {!cardData&&!photos.length&&<p className="notice">相册里还没有照片，链接只会带上祝福语。</p>}
     </section>
   </div>
 }
 
 function Gallery({items,upload,remove,notice,readOnly}) {
   return <div className="gallery-panel">
-    <p>{readOnly?'这是好友分享的相册，照片不会保存到你的浏览器。':'添加照片后，相框会出现在树旁。照片仅保存在当前浏览器。'}</p>
+    <p>{readOnly?'这是好友分享的相册，照片不会保存到你的浏览器。':cardData?'添加的照片会出现在树旁，可下载贺卡保存。':'添加照片后，相框会出现在树旁。照片仅保存在当前浏览器。'}</p>
     {!readOnly&&<FileButton accept="image/jpeg,image/png,image/webp" multiple onFiles={upload}><ImagePlus size={16}/> 上传照片</FileButton>}
     {notice&&<p className="notice" role="status">{notice}</p>}
     <div className="gallery-grid">
@@ -239,18 +249,20 @@ function Help() {
 function App() {
   const [intro,setIntro]=useState(true)
   const [revealing,setRevealing]=useState(false)
-  const [name,setName]=useState(()=>localRead(storageKeys.name,''))
-  const [message,setMessage]=useState(()=>localRead(storageKeys.message,'愿今夜的星光，落在你身旁。'))
+  const [name,setName]=useState(()=>cardData?.name ?? localRead(storageKeys.name,''))
+  const [message,setMessage]=useState(()=>cardData?.message ?? localRead(storageKeys.message,'愿今夜的星光，落在你身旁。'))
   const [panel,setPanel]=useState(null)
-  const [mode,setMode]=useState('tree')
-  const [settings,setSettings]=useState(initialSettings)
+  const [mode,setMode]=useState(cardData?.mode ?? 'tree')
+  const [settings,setSettings]=useState(cardData?.settings && !lite ? cardData.settings : initialSettings)
   const [tracking,setTracking]=useState(false)
   const [cameraStatus,setCameraStatus]=useState('off')
   const [status,setStatus]=useState('idle')
   const [error,setError]=useState(false)
   const [defaults]=useState(defaultPhotos)
-  const [removed,setRemoved]=useState(()=>localRead(storageKeys.removed,[]))
-  const [uploads,setUploads]=useState([])
+  const [removed,setRemoved]=useState(()=>cardData?.removed ?? (cardData ? [] : localRead(storageKeys.removed,[])))
+  const [uploads,setUploads]=useState(()=>(cardData?.photos??[]).map((photo,index)=>({
+    id:`card-${index}`,name:photo.name,url:photo.data,persisted:false,
+  })))
   const [notice,setNotice]=useState('')
   const [gift,setGift]=useState(null)
   const [giftState,setGiftState]=useState('idle')
@@ -268,7 +280,7 @@ function App() {
 
   useEffect(()=>{
     let cancelled=false
-    photoStorage('getAll').then(items=>{
+    if(!cardData)photoStorage('getAll').then(items=>{
       if(cancelled)return
       setUploads(items.map(item=>{
         const url=URL.createObjectURL(item.blob)
@@ -301,7 +313,7 @@ function App() {
   },[revealing])
   useEffect(()=>{
     const id=new URLSearchParams(location.search).get('gift')
-    if(!id)return
+    if(cardData||!id)return
     let cancelled=false
     setGiftState('loading')
     loadGift(id).then(data=>{
@@ -347,20 +359,22 @@ function App() {
         return null
       }
       const record={id:crypto.randomUUID?.()??Date.now()+'-'+Math.random().toString(36).slice(2),name:file.name,blob:file}
-      let persisted=true
-      try{await photoStorage('put',record)}catch{persisted=false}
+      let persisted=false
+      if(!cardData){
+        try{await photoStorage('put',record);persisted=true}catch{}
+      }
       photoUrls.current.add(preview)
       return {...record,url:preview,persisted}
     }))
     const pictures=results.filter(Boolean)
     setUploads(current=>[...current,...pictures])
-    setNotice(pictures.length!==files.length?'部分文件无法作为照片读取。':pictures.some(item=>!item.persisted)?'浏览器未能保存部分照片，刷新后可能丢失。':'')
+    setNotice(pictures.length!==files.length?'部分文件无法作为照片读取。':!cardData&&pictures.some(item=>!item.persisted)?'浏览器未能保存部分照片，刷新后可能丢失。':'')
   }
   async function deletePhoto(item) {
     if(item.default) {
       setRemoved(current=>{
         const next=[...current,item.id]
-        localWrite(storageKeys.removed,next)
+        if(!cardData)localWrite(storageKeys.removed,next)
         return next
       })
       return
@@ -374,22 +388,24 @@ function App() {
     URL.revokeObjectURL(item.url)
   }
   function saveBlessing(next) {
-    const value=(next.name||'').trim().replace(/\s+/g,' ')
-    const wish=(next.message||'').trim().replace(/\s+/g,' ')||'愿今夜的星光，落在你身旁。'
+    const value=next.name
+    const wish=next.message
     setName(value)
     setMessage(wish)
-    localWrite(storageKeys.name,value)
-    localWrite(storageKeys.message,wish)
+    if(!cardData){
+      localWrite(storageKeys.name,value)
+      localWrite(storageKeys.message,wish)
+    }
   }
   function toggleHand() {
     setCameraStatus(tracking?'off':'loading')
     setTracking(!tracking)
   }
   const gestureLabel={idle:'静待星光',burst:'绽放',hover:'悬停'}[status]
-  return <div className="app" data-lite={lite} onPointerDownCapture={event=>{
+  return <div className="app" data-lite={lite} data-card={cardData ? true : undefined} onPointerDownCapture={event=>{
     if(!event.target.closest('[data-sound-toggle]'))sound.unlock()
   }}>
-    <audio ref={sound.element} src={defaultTrack} crossOrigin="anonymous" preload="auto" loop/>
+    <audio ref={sound.element} src={initialTrack} crossOrigin="anonymous" preload="auto" loop/>
     <div className="world" ref={view}/>
     {revealing&&<>
       <div className="scene-shade" aria-hidden="true"/>
@@ -447,7 +463,7 @@ function App() {
       {panel&&<Panel key={panel} kind={panel} close={()=>setPanel(null)}>
         {panel==='settings'&&<Settings settings={settings} setSettings={setSettings} mode={mode} setMode={setMode} sound={sound}/>}
         {panel==='gallery'&&<Gallery items={photos} upload={uploadPhotos} remove={deletePhoto} notice={notice} readOnly={giftActive}/>}
-        {panel==='name'&&<BlessingForm name={name} message={message} photos={uploads} removed={removed} audioFile={sound.file} audioTitle={sound.title} onSave={saveBlessing} onClose={()=>setPanel(null)}/>}
+        {panel==='name'&&<BlessingForm name={name} message={message} photos={uploads} removed={removed} audioFile={sound.file} audioTitle={sound.title} settings={settings} mode={mode} onSave={saveBlessing} onClose={()=>setPanel(null)}/>}
         {panel==='help'&&<Help/>}
       </Panel>}
     </>}

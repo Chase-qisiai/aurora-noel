@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { cardData, cardMusic } from './standalone'
 
-export const defaultTrack='https://nobody-r.github.io/christmas-tree/audio/christmas-by-ikson.mp3'
-const fallbackTrack=import.meta.env.BASE_URL+'audio/silent-night-music-box.mp3'
+const onlineTrack='https://nobody-r.github.io/christmas-tree/audio/christmas-by-ikson.mp3'
+const fallbackTrack=cardMusic || import.meta.env.BASE_URL+'audio/silent-night-music-box.mp3'
+const fallbackTitle='Silent Night · Music Box'
+export const initialTrack=cardData?.audio?.data || (cardMusic && !navigator.onLine ? fallbackTrack : onlineTrack)
 
 export function useSound(level) {
   const element=useRef(null), graph=useRef(null), requested=useRef(true), revision=useRef(0), localUrl=useRef(null)
   const [playing,setPlaying]=useState(false)
   const [blocked,setBlocked]=useState(false)
-  const [title,setTitle]=useState('Christmas by Ikson')
+  const [title,setTitle]=useState(cardData?.audio?.name || (initialTrack===fallbackTrack ? fallbackTitle : 'Christmas by Ikson'))
   const [failed,setFailed]=useState(false)
   const [file,setFile]=useState(null)
 
@@ -80,9 +83,9 @@ export function useSound(level) {
     const stop=()=>setPlaying(false)
     const error=()=>{
       setPlaying(false)
-      if(audio.src===defaultTrack) {
+      if(audio.src===onlineTrack) {
         audio.src=fallbackTrack
-        setTitle('Silent Night · Music Box')
+        setTitle(fallbackTitle)
         if(requested.current)play()
       }else setFailed(true)
     }

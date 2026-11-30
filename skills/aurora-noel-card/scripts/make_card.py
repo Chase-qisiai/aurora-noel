@@ -3,17 +3,16 @@
 
 import argparse
 import base64
-import html
+import gzip
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-DEFAULT_NAME = "亲爱的朋友"
-DEFAULT_MESSAGE = "圣诞快乐！愿今夜的星光，落在你身旁。"
+DEFAULT_NAME = ""
+DEFAULT_MESSAGE = "愿今夜的星光，落在你身旁。"
 
 
 def image_mime(data):
@@ -61,16 +60,16 @@ def main():
         parser.error("输出文件扩展名须为 .html 或 .htm。")
 
     try:
-        photos = [photo_url(path) for path in args.photos]
-        template = (ASSETS / "card.html").read_text(encoding="utf-8")
-        scene = (ASSETS / "scene.js").read_text(encoding="utf-8")
-        values = {
-            "NAME": html.escape(args.name if args.name.strip() else DEFAULT_NAME),
-            "MESSAGE": html.escape(args.message if args.message.strip() else DEFAULT_MESSAGE),
-            "PHOTOS": json.dumps(photos, separators=(",", ":")),
-            "SCENE": re.sub(r"</script", lambda _: r"<\/script", scene, flags=re.I),
+        photos = [{"name": path.name, "data": photo_url(path)} for path in args.photos]
+        with gzip.open(ASSETS / "card.html.gz", "rt", encoding="utf-8") as source:
+            template = source.read()
+        payload = {
+            "name": args.name if args.name.strip() else DEFAULT_NAME,
+            "message": args.message if args.message.strip() else DEFAULT_MESSAGE,
+            "photos": photos,
         }
-        page = re.sub(r"@@(NAME|MESSAGE|PHOTOS|SCENE)@@", lambda match: values[match[1]], template)
+        data = json.dumps(payload, separators=(",", ":")).replace("<", r"\u003c")
+        page = template.replace("@@CARD_DATA@@", data, 1)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8", newline="\n") as output:
             output.write(page)

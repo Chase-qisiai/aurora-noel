@@ -1,22 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ChevronDown, ChevronUp } from 'lucide-react'
 import { createHandTracker, idleHand } from './hand-gesture'
+import { cardData, loadEmbeddedHands } from './standalone'
 
 const handLinks=[
   [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20],
 ]
 let handsScript
-// 单文件版会把模型资源以 Blob URL 注入到 window.__MEDIAPIPE_ASSETS__
-const embeddedAssets=()=>window.__MEDIAPIPE_ASSETS__
-function mediapipeUrl(file){
-  const embedded=embeddedAssets()
-  return embedded&&embedded[file]?embedded[file]:import.meta.env.BASE_URL+'mediapipe/hands/'+file
+function mediapipeUrl(file, embedded){
+  return embedded?.[file] ?? import.meta.env.BASE_URL+'mediapipe/hands/'+file
 }
-function loadHands() {
+function loadHands(embedded) {
   if(!handsScript)handsScript=new Promise((resolve,reject)=>{
     const script=document.createElement('script')
-    script.src=mediapipeUrl('hands.js')
+    script.src=mediapipeUrl('hands.js',embedded)
     script.onload=resolve
     script.onerror=()=>{script.remove();handsScript=undefined;reject(new Error('MediaPipe failed to load'))}
     document.head.append(script)
@@ -87,7 +85,7 @@ export function HandController({ currentHand, onStatus }) {
       }
     }
     async function start() {
-      if(location.protocol==='file:'&&!embeddedAssets()){
+      if(location.protocol==='file:'&&!cardData){
         updateStatus('local')
         return
       }
@@ -97,9 +95,11 @@ export function HandController({ currentHand, onStatus }) {
         stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false})
         if(cancelled){stopStream();return}
         video.srcObject=stream
-        await Promise.all([loadHands(),video.play()])
+        const [embedded]=await Promise.all([loadEmbeddedHands(),video.play()])
         if(cancelled)return
-        engine=new window.Hands({locateFile:file=>mediapipeUrl(file)})
+        await loadHands(embedded)
+        if(cancelled)return
+        engine=new window.Hands({locateFile:file=>mediapipeUrl(file,embedded)})
         engine.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.54,minTrackingConfidence:.5})
         engine.onResults(onResults)
         sending=true
