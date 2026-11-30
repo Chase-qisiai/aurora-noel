@@ -1,5 +1,12 @@
 import { random } from './random'
 
+export function treeSettings(lite) {
+  return {
+    particles:lite?1500:6000,boxes:lite?80:220,bells:lite?80:220,
+    primary:'#ffd98a',accent:'#ff5964',box1:'#a02a41',box2:'#2d7561',bellColor:'#f2c14e',
+  }
+}
+
 const database = 'christmas-tree'
 const store = 'gallery'
 export function photoStorage(action, value) {

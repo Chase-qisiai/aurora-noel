@@ -5,7 +5,7 @@ import {
   Loader2, Mouse, Music2, Pause, PenLine, Play, Settings2, Share2, Snowflake, Sparkles, Trash2,
   TreePine, Upload, X,
 } from 'lucide-react'
-import { dateCountdown, defaultPhotos, localRead, localWrite, photoStorage } from './data'
+import { dateCountdown, defaultPhotos, localRead, localWrite, photoStorage, treeSettings } from './data'
 import { defaultTrack, useSound } from './sound'
 import { HandController } from './hand'
 import { Intro } from './intro'
@@ -13,10 +13,7 @@ import { createShareLink, loadGift, loadGiftAudio } from './share'
 import './styles.css'
 
 const lite=new URLSearchParams(location.search).has('lite')
-const initialSettings={
-  particles:lite?1500:6000,boxes:lite?80:220,bells:lite?80:220,
-  primary:'#ffd98a',accent:'#ff5964',box1:'#a02a41',box2:'#2d7561',bellColor:'#f2c14e',
-}
+const initialSettings=treeSettings(lite)
 const emptyHand={x:.5,y:.5,present:false,gesture:'idle'}
 const storageKeys={name:'aurora-noel:name',message:'aurora-noel:message',removed:'ct_removed_defaults'}
 let sceneModule
